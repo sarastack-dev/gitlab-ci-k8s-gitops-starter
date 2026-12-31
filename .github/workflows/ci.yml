@@ -1,0 +1,36 @@
+name: Validate CI/CD & K8s Blueprint
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies and run tests
+        run: |
+          pip install --no-cache-dir -r app/requirements.txt pytest httpx pyyaml
+          cd app && pytest -v
+
+      - name: Validate YAML syntax (GitLab CI, K8s, ArgoCD)
+        run: |
+          python -c "
+          import pathlib, yaml
+          files = ['.gitlab-ci.yml', 'k8s/deployment.yaml', 'k8s/service.yaml', 'argocd/application.yaml']
+          for f in files:
+              docs = list(yaml.safe_load_all(pathlib.Path(f).read_text()))
+              assert docs and all(isinstance(d, dict) for d in docs), f'Invalid YAML: {f}'
+              print(f'OK: {f}')
+          "
+
+      - name: Build hardened multi-stage Docker image
+        run: docker build -t gitops-reference:ci ./app
