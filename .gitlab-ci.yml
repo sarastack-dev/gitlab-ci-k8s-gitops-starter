@@ -66,10 +66,10 @@ gitops-bump-tag:
   before_script:
     - apk add --no-cache git sed
   script:
-    - sed -i "s|image: .*|image: ${IMAGE_TAG}|g" k8s/deployment.yaml
+    - 'sed -i "s|image: .*|image: ${IMAGE_TAG}|g" k8s/deployment.yaml'
     - git config user.name "gitlab-ci-bot"
     - git config user.email "ci-bot@example.com"
-    - git commit -am "chore(gitops): bump image to ${CI_COMMIT_SHORT_SHA} [skip ci]" || exit 0
+    - 'git commit -am "chore(gitops): bump image to ${CI_COMMIT_SHORT_SHA} [skip ci]" || exit 0'
     - git push "https://oauth2:${GITOPS_PUSH_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git" "HEAD:${CI_DEFAULT_BRANCH}"
   rules:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $GITOPS_PUSH_TOKEN'
