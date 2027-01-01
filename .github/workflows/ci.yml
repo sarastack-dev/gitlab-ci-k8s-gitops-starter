@@ -21,11 +21,17 @@ jobs:
           pip install --no-cache-dir -r app/requirements.txt pytest httpx pyyaml
           cd app && pytest -v
 
-      - name: Validate YAML syntax (GitLab CI, K8s, ArgoCD)
+      - name: Validate YAML syntax (GitLab CI, Java CI, K8s, ArgoCD)
         run: |
           python -c "
           import pathlib, yaml
-          files = ['.gitlab-ci.yml', 'k8s/deployment.yaml', 'k8s/service.yaml', 'argocd/application.yaml']
+          files = [
+              '.gitlab-ci.yml',
+              'examples/java-maven/.gitlab-ci.yml',
+              'k8s/deployment.yaml',
+              'k8s/service.yaml',
+              'argocd/application.yaml',
+          ]
           for f in files:
               docs = list(yaml.safe_load_all(pathlib.Path(f).read_text()))
               assert docs and all(isinstance(d, dict) for d in docs), f'Invalid YAML: {f}'

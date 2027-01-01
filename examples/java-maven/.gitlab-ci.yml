@@ -1,0 +1,71 @@
+stages:
+  - build-test
+  - quality
+  - package
+  - gitops
+
+variables:
+  MAVEN_OPTS: "-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository"
+  IMAGE_TAG: "$CI_REGISTRY_IMAGE/java-service:$CI_COMMIT_SHORT_SHA"
+
+maven-test:
+  stage: build-test
+  image: maven:3.9-eclipse-temurin-21
+  cache:
+    key: "${CI_COMMIT_REF_SLUG}-m2"
+    paths:
+      - .m2/repository
+  script:
+    - mvn -B clean verify
+  artifacts:
+    when: always
+    reports:
+      junit: target/surefire-reports/TEST-*.xml
+    paths:
+      - target/*.jar
+      - target/site/jacoco/jacoco.xml
+
+sonarqube-java-gate:
+  stage: quality
+  image: maven:3.9-eclipse-temurin-21
+  needs:
+    - job: maven-test
+      artifacts: true
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    - mvn -B sonar:sonar -Dsonar.qualitygate.wait=true
+  rules:
+    - if: '$SONAR_HOST_URL && $SONAR_TOKEN'
+
+kaniko-build:
+  stage: package
+  image:
+    name: gcr.io/kaniko-project/executor:v1.23.2-debug
+    entrypoint: [""]
+  needs:
+    - job: maven-test
+      artifacts: true
+  script:
+    - mkdir -p /kaniko/.docker
+    - 'AUTH=$(printf "%s:%s" "$CI_REGISTRY_USER" "$CI_REGISTRY_PASSWORD" | base64 | tr -d "\n")'
+    - 'printf "{\"auths\":{\"%s\":{\"auth\":\"%s\"}}}\n" "$CI_REGISTRY" "$AUTH" > /kaniko/.docker/config.json'
+    - /kaniko/executor --context "${CI_PROJECT_DIR}" --dockerfile "${CI_PROJECT_DIR}/examples/java-maven/Dockerfile" --destination "${IMAGE_TAG}" --cache=true
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+
+gitops-sync-tag:
+  stage: gitops
+  image: alpine:3.20
+  needs:
+    - job: kaniko-build
+  before_script:
+    - apk add --no-cache git sed
+  script:
+    - 'sed -i "s|image: .*|image: ${IMAGE_TAG}|g" k8s/deployment.yaml'
+    - git config user.name "gitlab-ci-bot"
+    - git config user.email "ci-bot@example.com"
+    - 'git commit -am "chore(gitops): bump java image to ${CI_COMMIT_SHORT_SHA} [skip ci]" || exit 0'
+    - 'git push "https://oauth2:${GITOPS_PUSH_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git" "HEAD:${CI_DEFAULT_BRANCH}"'
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $GITOPS_PUSH_TOKEN'
